@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>スピーチ フィラーワード カウンター</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-zinc-900 text-white min-h-screen p-4">
+<div class="max-w-2xl mx-auto">
+  <h1 class="text-2xl font-bold text-center mb-1 text-orange-400">🎤 スピーチ フィラーワード カウンター</h1>
+  <p class="text-center text-gray-400 text-sm mb-5">プレゼン練習中の「えー」「あー」等を手動カウント</p>
+
+  <!-- Timer -->
+  <div class="bg-zinc-800 rounded-2xl p-5 mb-4 text-center">
+    <div id="timerDisplay" class="text-6xl font-mono font-bold text-white mb-4" aria-live="polite" aria-label="経過時間">0:00</div>
+    <div class="flex justify-center gap-3">
+      <button id="startStopBtn" class="bg-orange-600 hover:bg-orange-500 rounded-xl px-8 py-3 font-bold text-lg transition focus:outline-none focus:ring-2 focus:ring-orange-400" aria-label="タイマーを開始">
+        ▶ 開始
+      </button>
+      <button id="resetBtn" class="bg-zinc-700 hover:bg-zinc-600 rounded-xl px-6 py-3 font-bold transition focus:outline-none focus:ring-2 focus:ring-zinc-400" aria-label="リセット">
+        ↺ リセット
+      </button>
+    </div>
+  </div>
+
+  <!-- Filler buttons -->
+  <div id="fillerGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4" role="group" aria-label="フィラーワードカウント">
+  </div>
+
+  <!-- Summary -->
+  <div id="summarySection" class="hidden bg-zinc-800 rounded-2xl p-4 mb-4">
+    <h2 class="text-lg font-bold text-orange-300 mb-3">📊 セッション結果</h2>
+    <div id="summaryContent" class="space-y-2"></div>
+    <button id="saveSessionBtn" class="mt-3 w-full bg-orange-600 hover:bg-orange-500 rounded-xl py-2 font-bold transition focus:outline-none focus:ring-2 focus:ring-orange-400" aria-label="記録を保存する">
+      記録を保存
+    </button>
+  </div>
+
+  <!-- History chart -->
+  <div id="historySection" class="hidden bg-zinc-800 rounded-2xl p-4">
+    <div class="flex justify-between items-center mb-3">
+      <h2 class="text-lg font-bold text-gray-300">📈 過去5回の記録</h2>
+      <button id="clearHistBtn" class="text-red-400 hover:text-red-300 text-sm focus:outline-none focus:underline" aria-label="履歴を削除">削除</button>
+    </div>
+    <canvas id="historyChart" width="560" height="180" class="w-full rounded-lg bg-zinc-900" aria-label="過去5回のフィラーワード総数グラフ" role="img"></canvas>
+  </div>
+</div>
+
+<script>
+const FILLERS = [
+  {label:'えー', key:'ee', color:'#f97316'},
+  {label:'あー', key:'aa', color:'#f59e0b'},
+  {label:'まあ', key:'maa', color:'#84cc16'},
+  {label:'えっと', key:'etto', color:'#22d3ee'},
+  {label:'そのー', key:'sono', color:'#a78bfa'},
+  {label:'なんか', key:'nanka', color:'#f472b6'},
+];
+
+let counts = {};
+FILLERS.forEach(f => counts[f.key] = 0);
+let timerSeconds = 0;
+let timerInterval = null;
+let running = false;
+
+function formatTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return m + ':' + String(sec).padStart(2,'0');
+}
+
+function updateTimer() {
+  timerSeconds++;
+  document.getElementById('timerDisplay').textContent = formatTime(timerSeconds);
+}
+
+function startStop() {
+  const btn = document.getElementById('startStopBtn');
+  if(!running) {
+    running = true;
+    timerInterval = setInterval(updateTimer, 1000);
+    btn.textContent = '⏸ 停止';
+    btn.setAttribute('aria-label','タイマーを停止');
+    btn.classList.replace('bg-orange-600','bg-red-600');
+    btn.classList.replace('hover:bg-orange-500','hover:bg-red-500');
+    document.getElementById('summarySection').classList.add('hidden');
+  } else {
+    running = false;
+    clearInterval(timerInterval);
+    btn.textContent = '▶ 再開';
+    btn.setAttribute('aria-label','タイマーを再開');
+    btn.classList.replace('bg-red-600','bg-orange-600');
+    btn.classList.replace('hover:bg-red-500','hover:bg-orange-500');
+    showSummary();
+  }
+}
+
+function reset() {
+  running = false;
+  clearInterval(timerInterval);
+  timerSeconds = 0;
+  FILLERS.forEach(f => { counts[f.key] = 0; });
+  document.getElementById('timerDisplay').textContent = '0:00';
+  const btn = document.getElementById('startStopBtn');
+  btn.textContent = '▶ 開始';
+  btn.setAttribute('aria-label','タイマーを開始');
+  btn.classList.remove('bg-red-600','hover:bg-red-500');
+  btn.classList.add('bg-orange-600','hover:bg-orange-500');
+  document.getElementById('summarySection').classList.add('hidden');
+  renderFillerGrid();
+}
+
+function renderFillerGrid() {
+  const grid = document.getElementById('fillerGrid');
+  grid.innerHTML = '';
+  FILLERS.forEach(f => {
+    const btn = document.createElement('button');
+    btn.className = 'rounded-2xl p-4 flex flex-col items-center gap-1 transition active:scale-95 focus:outline-none focus:ring-2';
+    btn.style.backgroundColor = f.color + '22';
+    btn.style.borderColor = f.color;
+    btn.style.border = '2px solid';
+    btn.setAttribute('aria-label', f.label + 'をカウント（現在' + counts[f.key] + '回）');
+    btn.setAttribute('role', 'button');
+
+    const word = document.createElement('span');
+    word.className = 'text-xl font-bold';
+    word.style.color = f.color;
+    word.textContent = f.label;
+
+    const count = document.createElement('span');
+    count.className = 'text-3xl font-mono font-bold text-white';
+    count.textContent = counts[f.key];
+
+    const label = document.createElement('span');
+    label.className = 'text-xs text-gray-400';
+    label.textContent = '回';
+
+    btn.appendChild(word); btn.appendChild(count); btn.appendChild(label);
+    btn.addEventListener('click', () => {
+      counts[f.key]++;
+      count.textContent = counts[f.key];
+      btn.setAttribute('aria-label', f.label + 'をカウント（現在' + counts[f.key] + '回）');
+      if(running) showSummaryLive();
+    });
+    grid.appendChild(btn);
+  });
+}
+
+function totalCount() {
+  return FILLERS.reduce((s,f) => s + counts[f.key], 0);
+}
+
+function showSummaryLive() {
+  // just update without saving
+  renderSummaryContent(false);
+  document.getElementById('summarySection').classList.remove('hidden');
+}
+
+function showSummary() {
+  renderSummaryContent(true);
+  document.getElementById('summarySection').classList.remove('hidden');
+}
+
+function renderSummaryContent(showSaveBtn) {
+  const total = totalCount();
+  const minutes = timerSeconds / 60 || 1;
+  const density = (total / minutes).toFixed(1);
+  const content = document.getElementById('summaryContent');
+  content.innerHTML = '';
+
+  // Stats
+  const statsDiv = document.createElement('div');
+  statsDiv.className = 'grid grid-cols-3 gap-3 mb-3';
+  [{label:'総回数', val: total+'回', color:'text-orange-400'},
+   {label:'時間', val: formatTime(timerSeconds), color:'text-blue-400'},
+   {label:'1分あたり', val: density+'回', color:'text-green-400'}
+  ].forEach(({label,val,color}) => {
+    const box = document.createElement('div');
+    box.className = 'bg-zinc-900 rounded-xl p-3 text-center';
+    const v = document.createElement('div');
+    v.className = 'text-2xl font-bold ' + color;
+    v.textContent = val;
+    const l = document.createElement('div');
+    l.className = 'text-xs text-gray-400 mt-1';
+    l.textContent = label;
+    box.appendChild(v); box.appendChild(l);
+    statsDiv.appendChild(box);
+  });
+  content.appendChild(statsDiv);
+
+  // Breakdown
+  const breakdown = document.createElement('div');
+  breakdown.className = 'space-y-1';
+  FILLERS.forEach(f => {
+    if(counts[f.key] === 0) return;
+    const row = document.createElement('div');
+    row.className = 'flex justify-between text-sm';
+    const lbl = document.createElement('span');
+    lbl.style.color = f.color;
+    lbl.textContent = f.label;
+    const val = document.createElement('span');
+    val.className = 'text-white font-mono';
+    val.textContent = counts[f.key] + ' 回';
+    row.appendChild(lbl); row.appendChild(val);
+    breakdown.appendChild(row);
+  });
+  if(breakdown.children.length) content.appendChild(breakdown);
+
+  // Advice
+  const advice = document.createElement('div');
+  advice.className = 'mt-3 p-3 bg-zinc-900 rounded-xl text-sm text-gray-300';
+  const perMin = parseFloat(density);
+  if(perMin < 2) advice.textContent = '👍 フィラーワードが非常に少ないです！プレゼンが流暢です。';
+  else if(perMin < 5) advice.textContent = '✅ まずまずです。意識的に間（ま）を取る練習をしてみましょう。';
+  else if(perMin < 10) advice.textContent = '⚠️ 1分あたり5回以上あります。フィラーの代わりに「間（ま）」を活用しましょう。';
+  else advice.textContent = '🔴 フィラーワードが多いです。ゆっくり話す練習と、言葉に詰まったときに「間」で対応することを意識してください。';
+  content.appendChild(advice);
+
+  document.getElementById('saveSessionBtn').style.display = showSaveBtn ? '' : 'none';
+}
+
+document.getElementById('saveSessionBtn').addEventListener('click', () => {
+  const total = totalCount();
+  const density = (total / (timerSeconds / 60 || 1)).toFixed(1);
+  const entry = {date: new Date().toLocaleDateString('ja-JP'), total, density: parseFloat(density), seconds: timerSeconds,
+    detail: Object.fromEntries(FILLERS.map(f => [f.label, counts[f.key]]))};
+  const history = loadHistory();
+  history.unshift(entry);
+  if(history.length > 5) history.pop();
+  saveHistory(history);
+  renderHistoryChart();
+  document.getElementById('saveSessionBtn').textContent = '✓ 保存済み';
+  document.getElementById('saveSessionBtn').disabled = true;
+});
+
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem('filler_history') || '[]'); } catch(e) { return []; }
+}
+function saveHistory(h) { localStorage.setItem('filler_history', JSON.stringify(h)); }
+
+function renderHistoryChart() {
+  const history = loadHistory();
+  const section = document.getElementById('historySection');
+  if(history.length === 0){ section.classList.add('hidden'); return; }
+  section.classList.remove('hidden');
+  const canvas = document.getElementById('historyChart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(0,0,W,H);
+
+  const pad = {top:20, bottom:40, left:40, right:20};
+  const chartW = W - pad.left - pad.right;
+  const chartH = H - pad.top - pad.bottom;
+  const maxVal = Math.max(...history.map(h => h.total), 1);
+  const barW = Math.min(chartW / history.length * 0.6, 60);
+  const gap = chartW / history.length;
+
+  // Axis
+  ctx.strokeStyle = '#52525b';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, pad.top);
+  ctx.lineTo(pad.left, pad.top + chartH);
+  ctx.lineTo(pad.left + chartW, pad.top + chartH);
+  ctx.stroke();
+
+  history.slice().reverse().forEach((entry, i) => {
+    const x = pad.left + gap * i + gap / 2 - barW / 2;
+    const barH = (entry.total / maxVal) * chartH;
+    const y = pad.top + chartH - barH;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, 4);
+    ctx.fill();
+
+    // Value label
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(entry.total, x + barW/2, y - 4);
+
+    // Date label
+    ctx.fillStyle = '#a1a1aa';
+    ctx.font = '10px sans-serif';
+    ctx.fillText(entry.date.replace(/\d{4}\//, ''), x + barW/2, pad.top + chartH + 16);
+
+    // density
+    ctx.fillStyle = '#6ee7b7';
+    ctx.font = '9px monospace';
+    ctx.fillText(entry.density + '/分', x + barW/2, pad.top + chartH + 28);
+  });
+}
+
+document.getElementById('startStopBtn').addEventListener('click', startStop);
+document.getElementById('resetBtn').addEventListener('click', reset);
+document.getElementById('clearHistBtn').addEventListener('click', () => {
+  if(confirm('履歴を削除しますか？')){ saveHistory([]); renderHistoryChart(); document.getElementById('historySection').classList.add('hidden'); }
+});
+
+renderFillerGrid();
+renderHistoryChart();
+</script>
+</body>
+</html>
